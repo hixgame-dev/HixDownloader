@@ -8,9 +8,10 @@ from tkinter import ttk, filedialog, simpledialog, messagebox
 NAME = "HixDownloader"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 SETTINGS = Path.home() / "Library/Application Support/HixDownloader/settings.json"
-VIDEO = ("En iyi", "2160p", "1440p", "1080p", "720p", "480p", "360p")
+VIDEO = ("Best", "2160p", "1440p", "1080p", "720p", "480p", "360p")
+LEGACY_BEST_QUALITY = "En iyi"  # Stored by the original Turkish release.
 AUDIO = ("320 kbps", "256 kbps", "192 kbps", "128 kbps")
-BUILTIN = {"Full HD · MP4": ["MP4", "1080p"], "Hafif · MP4": ["MP4", "720p"], "Müzik · MP3": ["MP3", "192 kbps"]}
+BUILTIN = {"Full HD · MP4": ["MP4", "1080p"], "Compact · MP4": ["MP4", "720p"], "Music · MP3": ["MP3", "192 kbps"]}
 BG, PANEL, INK, MUTE, ACCENT = "#0e121d", "#171f30", "#eef2ff", "#a7b3ce", "#74e4d3"
 
 def canonical(raw):
@@ -31,7 +32,7 @@ def canonical(raw):
             return f"https://www.youtube.com/watch?v={key}"
     except (ValueError, AttributeError):
         pass
-    raise ValueError("Geçerli bir YouTube video bağlantısı yapıştır.")
+    raise ValueError("Paste a valid YouTube video link.")
 
 def tool(name):
     choices = (Path("/opt/homebrew/bin") / name, Path("/usr/local/bin") / name,
@@ -43,7 +44,7 @@ def tool(name):
 
 def engine(url):
     backend = tool("yt-dlp")
-    if not backend: raise ValueError("yt-dlp bulunamadı. Terminal: brew install yt-dlp ffmpeg node")
+    if not backend: raise ValueError("yt-dlp not found. Run in Terminal: brew install yt-dlp ffmpeg node")
     a = [backend, "--ignore-config", "--no-playlist", "--no-colors", "--no-cache-dir",
          "--socket-timeout", "20", "--retries", "2"]
     if node := tool("node"): a += ["--js-runtimes", f"node:{node}"]
@@ -51,10 +52,10 @@ def engine(url):
 
 def download_args(url, kind, qual, folder):
     if kind not in ("MP4", "MP3") or qual not in (VIDEO if kind == "MP4" else AUDIO):
-        raise ValueError("Format veya kalite geçersiz.")
+        raise ValueError("Invalid format or quality.")
     a, url = engine(url)
     ffmpeg = tool("ffmpeg")
-    if not ffmpeg: raise ValueError("FFmpeg bulunamadı. Terminal: brew install yt-dlp ffmpeg node")
+    if not ffmpeg: raise ValueError("FFmpeg not found. Run in Terminal: brew install yt-dlp ffmpeg node")
     a += ["--ffmpeg-location", str(Path(ffmpeg).parent), "--no-simulate", "--newline",
           "--progress", "--progress-template", "download:HIX_PROGRESS %(progress._percent_str)s",
           "--print", "after_move:HIX_FILE %(filepath)s", "--no-overwrites",
@@ -62,7 +63,7 @@ def download_args(url, kind, qual, folder):
     if kind == "MP3":
         a += ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", qual.split()[0] + "K"]
     else:
-        cap = "" if qual == "En iyi" else f"[height<={int(qual[:-1])}]"
+        cap = "" if qual == "Best" else f"[height<={int(qual[:-1])}]"
         a += ["-f", f"bv[ext=mp4]{cap}+ba[ext=m4a]/b[ext=mp4]{cap}/bv{cap}+ba/b{cap}",
               "--merge-output-format", "mp4", "--remux-video", "mp4"]
     return a + ["--", url]
@@ -98,8 +99,8 @@ class App:
         self.quality = tk.StringVar(value="1080p")
         self.link = tk.StringVar()
         self.path = tk.StringVar(value=str(self.settings.get("folder", Path.home() / "Downloads")))
-        self.profile = tk.StringVar(value="Hazır profil seç")
-        self.status = tk.StringVar(value="Hazır. Başlamak için bir bağlantı yapıştır.")
+        self.profile = tk.StringVar(value="Choose a preset")
+        self.status = tk.StringVar(value="Ready. Paste a link to get started.")
         self.progress = tk.DoubleVar(value=0)
         root.title(NAME)
         root.geometry("690x580")
@@ -139,17 +140,17 @@ class App:
             self.brand = tk.PhotoImage(file=logo)
             tk.Label(header, image=self.brand, bg=BG, borderwidth=0).pack(side="left", padx=(0, 14))
         stack = tk.Frame(header, bg=BG); stack.pack(side="left", fill="x", expand=True)
-        self.label(stack, "HIX  /  MEDYA ARACI", ACCENT, 10, True).pack(fill="x")
+        self.label(stack, "HIX  /  MEDIA TOOL", ACCENT, 10, True).pack(fill="x")
         self.label(stack, NAME, INK, 29, True).pack(fill="x")
-        self.label(outer, "01  YouTube bağlantısı", INK, 13, True).pack(fill="x")
+        self.label(outer, "01  YouTube link", INK, 13, True).pack(fill="x")
         r = tk.Frame(outer, bg=BG); r.pack(fill="x", pady=(5, 14))
         self.url_entry = tk.Entry(r, textvariable=self.link, bg=PANEL, fg=INK, insertbackground=INK,
                                   relief="flat", font=("Helvetica Neue", 14), highlightthickness=1,
                                   highlightbackground="#384766", highlightcolor=ACCENT)
         self.url_entry.pack(side="left", fill="x", expand=True, ipady=8)
         self.url_entry.bind("<Return>", lambda _: self.start())
-        ttk.Button(r, text="Yapıştır", command=self.paste).pack(side="right", padx=(9, 0))
-        self.label(outer, "02  Format ve kalite", INK, 13, True).pack(fill="x")
+        ttk.Button(r, text="Paste", command=self.paste).pack(side="right", padx=(9, 0))
+        self.label(outer, "02  Format and quality", INK, 13, True).pack(fill="x")
         r = tk.Frame(outer, bg=BG); r.pack(fill="x", pady=(5, 8))
         fmt = ttk.Combobox(r, textvariable=self.kind, values=("MP4", "MP3"), state="readonly", width=8, style="Hix.TCombobox")
         fmt.pack(side="left"); fmt.bind("<<ComboboxSelected>>", lambda _: self.set_choices())
@@ -158,37 +159,37 @@ class App:
         self.profilebox = ttk.Combobox(r, textvariable=self.profile, values=list(self.profiles), state="readonly", width=19, style="Hix.TCombobox")
         self.profilebox.pack(side="left", fill="x", expand=True, padx=(13, 0))
         self.profilebox.bind("<<ComboboxSelected>>", self.apply_profile)
-        ttk.Button(r, text="+ Profil", command=self.save_profile).pack(side="right", padx=(7, 0))
-        self.label(outer, "MP4: seçilen çözünürlük sınırdır. MP3: ses bit hızı seçilir.", MUTE, 11).pack(fill="x", pady=(0, 16))
-        self.label(outer, "03  Kaydetme klasörü", INK, 13, True).pack(fill="x")
+        ttk.Button(r, text="+ Profile", command=self.save_profile).pack(side="right", padx=(7, 0))
+        self.label(outer, "MP4 uses a maximum resolution. MP3 uses an audio bitrate.", MUTE, 11).pack(fill="x", pady=(0, 16))
+        self.label(outer, "03  Save folder", INK, 13, True).pack(fill="x")
         r = tk.Frame(outer, bg=BG); r.pack(fill="x", pady=(5, 17))
         e = tk.Entry(r, textvariable=self.path, bg=PANEL, fg=INK, insertbackground=INK, highlightthickness=1,
                      highlightbackground="#384766", highlightcolor=ACCENT, relief="flat", font=("Helvetica Neue", 12))
         e.pack(side="left", fill="x", expand=True, ipady=8)
-        ttk.Button(r, text="Klasör Seç", command=self.choose).pack(side="right", padx=(9, 0))
+        ttk.Button(r, text="Choose Folder", command=self.choose).pack(side="right", padx=(9, 0))
         ttk.Progressbar(outer, variable=self.progress, maximum=100, style="Hix.Horizontal.TProgressbar").pack(fill="x")
         self.label(outer, "", MUTE, 11, var=self.status).pack(fill="x", pady=(8, 13))
         r = tk.Frame(outer, bg=BG); r.pack(fill="x")
-        self.start_btn = ttk.Button(r, text="İndir", style="Main.TButton", command=self.start)
+        self.start_btn = ttk.Button(r, text="Download", style="Main.TButton", command=self.start)
         self.start_btn.pack(side="left")
-        self.cancel_btn = ttk.Button(r, text="İptal", command=self.cancel, state="disabled")
+        self.cancel_btn = ttk.Button(r, text="Cancel", command=self.cancel, state="disabled")
         self.cancel_btn.pack(side="left", padx=8)
-        self.show_btn = ttk.Button(r, text="Finder’da Göster", command=self.reveal, state="disabled")
+        self.show_btn = ttk.Button(r, text="Show in Finder", command=self.reveal, state="disabled")
         self.show_btn.pack(side="right")
-        self.label(outer, "Yalnızca indirme iznin olan veya sana ait içerikleri indir.", MUTE, 10).pack(fill="x", pady=(14, 0))
+        self.label(outer, "Only download content you own or have permission to download.", MUTE, 10).pack(fill="x", pady=(14, 0))
 
     def paste(self):
         try: self.link.set(self.root.clipboard_get().strip())
-        except tk.TclError: self.status.set("Panoda bir bağlantı yok.")
+        except tk.TclError: self.status.set("There is no link on the clipboard.")
 
     def choose(self):
-        result = filedialog.askdirectory(initialdir=self.path.get(), mustexist=True, title="Kaydetme klasörünü seç")
+        result = filedialog.askdirectory(initialdir=self.path.get(), mustexist=True, title="Choose a save folder")
         if result: self.path.set(result); self.persist()
 
     def persist(self):
         if self.test: return
         try: save_settings({"profiles": self.custom, "folder": self.path.get()})
-        except OSError: self.status.set("Ayarlar diske kaydedilemedi.")
+        except OSError: self.status.set("Could not save settings.")
 
     def set_choices(self):
         values = VIDEO if self.kind.get() == "MP4" else AUDIO
@@ -198,16 +199,18 @@ class App:
     def apply_profile(self, _=None):
         v = self.profiles.get(self.profile.get())
         if isinstance(v, list) and len(v) in (2, 3) and v[0] in ("MP4", "MP3"):
-            self.kind.set(v[0]); self.quality.set(v[1]); self.set_choices()
+            self.kind.set(v[0])
+            self.quality.set("Best" if v[0] == "MP4" and v[1] == LEGACY_BEST_QUALITY else v[1])
+            self.set_choices()
             if len(v) == 3 and isinstance(v[2], str) and Path(v[2]).is_dir(): self.path.set(v[2])
 
     def save_profile(self):
-        name = simpledialog.askstring("Yeni profil", "Profilin adı:", parent=self.root)
+        name = simpledialog.askstring("New Profile", "Profile name:", parent=self.root)
         if not name or not name.strip(): return
         name = name.strip()[:45]
         if name in BUILTIN:
-            messagebox.showinfo(NAME, "Hazır profili değiştirmek için farklı bir ad kullan.", parent=self.root); return
-        if name in self.custom and not messagebox.askyesno(NAME, "Bu profil güncellensin mi?", parent=self.root): return
+            messagebox.showinfo(NAME, "Choose a different name. Built-in profiles cannot be overwritten.", parent=self.root); return
+        if name in self.custom and not messagebox.askyesno(NAME, "Update this profile?", parent=self.root): return
         self.custom[name] = [self.kind.get(), self.quality.get(), self.path.get()]
         self.profiles[name] = self.custom[name]
         self.profilebox.configure(values=list(self.profiles))
@@ -218,13 +221,13 @@ class App:
         try:
             folder = Path(self.path.get()).expanduser().resolve()
             if not folder.is_dir() or not os.access(folder, os.W_OK):
-                raise ValueError("Yazılabilir bir kaydetme klasörü seç.")
+                raise ValueError("Choose a folder you can write to.")
             cmd = download_args(self.link.get(), self.kind.get(), self.quality.get(), folder)
         except (ValueError, OSError) as e:
             self.status.set(str(e)); return
         self.path.set(str(folder)); self.persist()
         self.pending = True; self.cancelled.clear(); self.result = None
-        self.progress.set(0); self.status.set("Bağlanıyor…")
+        self.progress.set(0); self.status.set("Connecting…")
         self.start_btn.configure(state="disabled"); self.cancel_btn.configure(state="normal")
         self.show_btn.configure(state="disabled")
         threading.Thread(target=self.worker, args=(cmd, folder), daemon=True).start()
@@ -249,7 +252,7 @@ class App:
                 code = p.wait()
             if self.cancelled.is_set(): self.events.put(("cancel", None))
             elif not code and out is not None and out.is_file(): self.events.put(("done", out))
-            else: self.events.put(("error", error or "İndirme tamamlanmadı; çıktı dosyası bulunamadı."))
+            else: self.events.put(("error", error or "Download did not finish: output file not found."))
         except OSError as e: self.events.put(("error", str(e)))
         finally: self.process = None
 
@@ -258,19 +261,19 @@ class App:
             while True:
                 key, value = self.events.get_nowait()
                 if key == "progress":
-                    self.progress.set(min(98, value)); self.status.set("İndiriliyor / dönüştürülüyor…")
+                    self.progress.set(min(98, value)); self.status.set("Downloading or converting…")
                 else:
                     self.pending = False
                     self.start_btn.configure(state="normal"); self.cancel_btn.configure(state="disabled")
                     if key == "done":
                         self.result = value; self.progress.set(100)
-                        self.status.set(f"Kaydedildi: {value.name}")
+                        self.status.set(f"Saved: {value.name}")
                         self.show_btn.configure(state="normal")
                     elif key == "cancel":
-                        self.progress.set(0); self.status.set("İndirme iptal edildi.")
+                        self.progress.set(0); self.status.set("Download canceled.")
                     else:
                         self.progress.set(0)
-                        self.status.set("İndirme başarısız: " + str(value)[:235])
+                        self.status.set("Download failed: " + str(value)[:235])
         except queue.Empty:
             pass
         self.root.after(100, self.poll)
@@ -289,7 +292,7 @@ class App:
             subprocess.Popen(["/usr/bin/open", "-R", str(self.result)], stdin=subprocess.DEVNULL)
 
     def close(self):
-        if self.pending and not messagebox.askyesno(NAME, "İndirme iptal edilip uygulama kapatılsın mı?", parent=self.root): return
+        if self.pending and not messagebox.askyesno(NAME, "Cancel the download and quit?", parent=self.root): return
         self.cancel()
         self.root.destroy()
 
@@ -305,8 +308,11 @@ def smoke(path):
     a = download_args("https://youtu.be/aqz-KE-bpKQ", "MP3", "192 kbps", Path.home())
     assert a[a.index("--audio-quality")+1] == "192K"
     root = tk.Tk(); app = App(root, test=True)
-    app.profile.set("Müzik · MP3"); app.apply_profile()
+    app.profile.set("Music · MP3"); app.apply_profile()
     assert (app.kind.get(), app.quality.get()) == ("MP3", "192 kbps")
+    app.profiles["Legacy preset"] = ["MP4", LEGACY_BEST_QUALITY]
+    app.profile.set("Legacy preset"); app.apply_profile()
+    assert (app.kind.get(), app.quality.get()) == ("MP4", "Best")
     root.update()
     Path(path).write_text("URL, MP4/MP3 options, profile and macOS UI smoke passed.")
     root.destroy()

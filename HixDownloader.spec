@@ -48,5 +48,5 @@ app = BUNDLE(
     name='HixDownloader.app',
     icon='assets/HixDownloader.icns',
     bundle_identifier='dev.hixgame.HixDownloader',
-    version='1.0.0',
+    version='1.0.1',
 )
