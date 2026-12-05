@@ -1,24 +1,24 @@
 # HixDownloader
 
-Apple Silicon (M serisi) Mac’ler için açık kaynak YouTube indirme uygulaması. MP4 çözünürlük sınırı veya MP3 bit hızı seçilebilir; kayıt klasörü ve özel profiller desteklenir.
+An open-source YouTube downloader for Apple Silicon (M-series) Macs. Choose a maximum resolution for MP4 or a bitrate for MP3, pick an output folder, and save your preferred settings as a profile.
 
-- [Hazır Mac derlemesi](https://github.com/hixgame-dev/HixDownloader/releases/latest)
-- İndirme Mac’te çalışır. Uygulama bir indirme sunucusu kullanmaz ve tarayıcı çerezlerini okumaz.
-- Profil ayarları yalnızca kendi Mac’inde, `~/Library/Application Support/HixDownloader/settings.json` konumunda saklanır.
-- Yalnızca indirme iznin olan içerikleri kullan.
+- [Download the Mac app](https://github.com/hixgame-dev/HixDownloader/releases/latest)
+- Downloads run locally on your Mac. The app does not use a download server or read browser cookies.
+- Profile settings stay on your Mac in `~/Library/Application Support/HixDownloader/settings.json`.
+- Only download content you have permission to download.
 
-## Kaynaktan çalıştırma
+## Run from source
 
-[Homebrew](https://brew.sh/) üzerinden gereken araçları yükle. [Python.org](https://www.python.org/downloads/macos/) üzerinden Tk desteği bulunan Apple Silicon uyumlu Python 3.14 kullan.
+Install the dependencies with [Homebrew](https://brew.sh/). Use an Apple Silicon build of [Python 3.14](https://www.python.org/downloads/macos/) with Tk support.
 
 ```sh
 brew install yt-dlp ffmpeg node
 python3.14 HixDownloader.py
 ```
 
-## macOS uygulaması olarak derleme
+## Build the macOS app
 
-Bir Apple Silicon Mac’te, bu deponun klasöründe:
+On an Apple Silicon Mac, run these commands from the repository directory:
 
 ```sh
 python3.14 -m venv .venv
@@ -28,6 +28,10 @@ iconutil -c icns assets/HixDownloader.iconset -o assets/HixDownloader.icns
 .venv/bin/python -m PyInstaller --noconfirm HixDownloader.spec
 ```
 
-Uygulama `dist/HixDownloader.app` altında oluşur. `yt-dlp`, FFmpeg ve Node.js uygulamaya gömülmez. Otomatik arayüz kontrolü için `dist/HixDownloader.app/Contents/MacOS/HixDownloader --smoke /tmp/hixdownloader-smoke.txt` çalıştırabilirsin.
+The build creates `dist/HixDownloader.app`. The bundle does not include `yt-dlp`, FFmpeg, or Node.js. To run a quick UI check, use:
 
-HixDownloader kaynak kodu [MIT](LICENSE) lisanslıdır. Harici araçlar kendi lisanslarıyla dağıtılır.
+```sh
+dist/HixDownloader.app/Contents/MacOS/HixDownloader --smoke /tmp/hixdownloader-smoke.txt
+```
+
+HixDownloader is licensed under the [MIT License](LICENSE). External tools use their own licenses.
