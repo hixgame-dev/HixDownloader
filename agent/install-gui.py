@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Select, verify and install the native HixDownloader desktop release."""
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -45,13 +46,31 @@ def select():
     return system, arch, f"HixDownloader-{TAG}-{suffix}", launcher, parent
 
 
+@contextlib.contextmanager
 def open_url(url):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "HixDownloader-GUI-installer"}), timeout=45)
+    # Use the system TLS trust store when curl is available (notably with Python.org macOS builds).
+    curl = shutil.which("curl.exe" if os.name == "nt" else "curl")
+    if not curl:
+        request = urllib.request.Request(url, headers={"User-Agent": "HixDownloader-GUI-installer"})
+        with urllib.request.urlopen(request, timeout=45) as response:
+            yield response
+        return
+    cmd = [curl, "--fail", "--silent", "--show-error", "--location", "--max-time", "120",
+           "--proto", "=https", "--proto-redir", "=https", "--user-agent",
+           "HixDownloader-GUI-installer", "--", url]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as process:
+        try:
+            yield process.stdout
+        except BaseException:
+            if process.poll() is None: process.kill()
+            raise
+        if process.wait() != 0:
+            raise OSError("HTTPS request failed using the system certificate store.")
 
 
 def verify_download(name, archive):
     with open_url(f"https://api.github.com/repos/{REPO}/releases/tags/{TAG}") as response:
-        release = json.load(response)
+        release = json.loads(response.read(1024 * 1024))
     rows = [a for a in release.get("assets", []) if a.get("name") == name]
     if len(rows) != 1:
         raise ValueError(f"Release {TAG} does not contain this desktop build: {name}")
