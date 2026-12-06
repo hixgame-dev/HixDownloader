@@ -1,0 +1,78 @@
+name: Build native desktop apps
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-v1-1-0
+  cancel-in-progress: false
+env:
+  RELEASE_TAG: v1.1.0
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-latest, asset: windows-x64.zip, arch: x86_64}
+          - {runner: ubuntu-22.04, asset: linux-x64.tar.gz, arch: x86_64}
+          - {runner: macos-15-intel, asset: macos-intel.zip, arch: x86_64}
+          - {runner: macos-15, asset: macos-apple-silicon.zip, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 22
+    env:
+      ASSET: ${{ matrix.asset }}
+      EXPECTED_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libtk8.6 libxft2
+      - name: Verify native target, Python and Tk
+        run: python -c "import os, platform, tkinter; arch=platform.machine().lower().replace('amd64','x86_64').replace('aarch64','arm64'); assert arch==os.environ['EXPECTED_ARCH'], arch; print(tkinter.TkVersion)"
+      - run: python -m pip install --prefer-binary -r requirements-build.txt
+      - run: python make_icon.py
+      - if: runner.os == 'macOS'
+        run: iconutil -c icns assets/HixDownloader.iconset -o assets/HixDownloader.icns
+      - run: python -m PyInstaller --noconfirm HixDownloader.spec
+      - name: Launch and package the Windows GUI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath 'dist/HixDownloader/HixDownloader.exe' -ArgumentList '--smoke gui-smoke.txt' -PassThru
+          if (-not $proc.WaitForExit(60000)) { $proc.Kill(); throw 'GUI smoke timed out' }
+          if ($proc.ExitCode -ne 0) { throw 'GUI failed to launch' }
+          if (-not (Get-Content gui-smoke.txt | Select-String 'graphical UI smoke passed')) { throw 'GUI smoke marker missing' }
+          Compress-Archive -Path dist/HixDownloader -DestinationPath "HixDownloader-$env:RELEASE_TAG-$env:ASSET"
+      - name: Launch and package the Linux GUI
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          timeout 60 xvfb-run -a dist/HixDownloader/HixDownloader --smoke gui-smoke.txt
+          grep -F 'graphical UI smoke passed' gui-smoke.txt
+          tar -C dist -czf "HixDownloader-$RELEASE_TAG-$ASSET" HixDownloader
+      - name: Launch and package the macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          dist/HixDownloader.app/Contents/MacOS/HixDownloader --smoke gui-smoke.txt &
+          smoke=$!
+          (sleep 60; kill "$smoke" 2>/dev/null || true) &
+          timer=$!
+          if ! wait "$smoke"; then kill "$timer" 2>/dev/null || true; exit 1; fi
+          kill "$timer" 2>/dev/null || true
+          grep -F 'graphical UI smoke passed' gui-smoke.txt
+          codesign --verify --deep --strict dist/HixDownloader.app
+          ditto -c -k --sequesterRsrc --keepParent dist/HixDownloader.app "HixDownloader-$RELEASE_TAG-$ASSET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.runner }}
+          path: HixDownloader-${{ env.RELEASE_TAG }}-${{ matrix.asset }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
