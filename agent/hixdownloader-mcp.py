@@ -20,8 +20,9 @@ WRITE_TOOL = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempote
 
 server = MCPServer("hixdownloader", version="1.0.0", instructions=(
     "Download only with user authorization. Understand the user's intent in any language and case. "
-    "For inspection, try the normal player first and use prepare_video only when playback fails and "
-    "a local download is authorized. Returned paths are local; samples are not a transcript."
+    "Try direct playback or inspection with your available tools first. If you cannot inspect the requested "
+    "media directly, use prepare_video for video or download_video with MP3 for music, only when a local "
+    "download is authorized. A returned path is not proof you watched or listened."
 ))
 active: set[asyncio.subprocess.Process] = set()
 lock = asyncio.Lock()
@@ -100,7 +101,7 @@ async def prepare_video(
     url: VIDEO_URL, authorized: APPROVAL, resolution: RESOLUTION = 360,
     frames: Annotated[int, Field(ge=1, le=8)] = 5, extract_audio: bool = False,
 ) -> dict:
-    """When normal playback fails, prepare an authorized local MP4, timestamped frames and optional audio for inspection."""
+    """If direct inspection is unavailable, prepare an authorized local MP4, timestamped frames and optional audio."""
     args = ["--resolution", str(resolution), "--frames", str(frames)]
     if extract_audio:
         args.append("--extract-audio")
