@@ -7,7 +7,18 @@ from tkinter import ttk, filedialog, simpledialog, messagebox
 
 NAME = "HixDownloader"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-SETTINGS = Path.home() / "Library/Application Support/HixDownloader/settings.json"
+def settings_path():
+    home = Path.home()
+    if sys.platform == "darwin":
+        root = home / "Library/Application Support"
+    elif os.name == "nt":
+        root = Path(os.getenv("APPDATA") or home / "AppData/Roaming")
+    else:
+        xdg = Path(os.getenv("XDG_CONFIG_HOME") or home / ".config")
+        root = xdg if xdg.is_absolute() else home / ".config"
+    return root / NAME / "settings.json"
+
+SETTINGS = settings_path()
 VIDEO = ("Best", "2160p", "1440p", "1080p", "720p", "480p", "360p")
 LEGACY_BEST_QUALITY = "En iyi"  # Stored by the original Turkish release.
 AUDIO = ("320 kbps", "256 kbps", "192 kbps", "128 kbps")
@@ -35,27 +46,45 @@ def canonical(raw):
     raise ValueError("Paste a valid YouTube video link.")
 
 def tool(name):
-    choices = (Path("/opt/homebrew/bin") / name, Path("/usr/local/bin") / name,
-               Path.home() / ".local/bin" / name)
-    for p in choices:
-        if p.is_file() and os.access(p, os.X_OK):
-            return str(p)
+    home = Path.home()
+    if os.name == "nt":
+        local = Path(os.getenv("LOCALAPPDATA") or home / "AppData/Local")
+        roots = [local / "Microsoft/WinGet/Links", local / "HixDownloader/agent/venv/Scripts"]
+        if os.getenv("ProgramFiles"): roots.append(Path(os.environ["ProgramFiles"]) / "nodejs")
+        filename = name + ".exe"
+    else:
+        roots = [home / ".local/bin", home / ".local/share/hixdownloader-mcp/venv/bin", Path("/usr/local/bin")]
+        if sys.platform == "darwin": roots.insert(0, Path("/opt/homebrew/bin"))
+        filename = name
+    for root in roots:
+        p = root / filename
+        if p.is_file() and os.access(p, os.X_OK): return str(p)
     return shutil.which(name)
 
-def engine(url):
-    backend = tool("yt-dlp")
-    if not backend: raise ValueError("yt-dlp not found. Run in Terminal: brew install yt-dlp ffmpeg node")
-    a = [backend, "--ignore-config", "--no-playlist", "--no-colors", "--no-cache-dir",
-         "--socket-timeout", "20", "--retries", "2"]
-    if node := tool("node"): a += ["--js-runtimes", f"node:{node}"]
-    return a, canonical(url)
+def dependency_hint():
+    if sys.platform == "darwin":
+        return "Install the dependencies with: brew install yt-dlp ffmpeg node"
+    if os.name == "nt":
+        return "Install yt-dlp, FFmpeg and Node.js (22+) via WinGet, then reopen the app."
+    return "Install yt-dlp, FFmpeg and Node.js (22+) or Deno (2.3+); see the README."
 
-def download_args(url, kind, qual, folder):
+def engine(url, backend=None, runtime=True):
+    url = canonical(url)
+    backend = backend or tool("yt-dlp")
+    if not backend: raise ValueError("yt-dlp not found. " + dependency_hint())
+    a = [backend, "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-colors",
+         "--no-cache-dir", "--encoding", "utf-8", "--socket-timeout", "20", "--retries", "2"]
+    if runtime:
+        if node := tool("node"): a += ["--js-runtimes", f"node:{node}"]
+        if deno := tool("deno"): a += ["--js-runtimes", f"deno:{deno}"]
+    return a, url
+
+def download_args(url, kind, qual, folder, *, backend=None, ffmpeg=None, runtime=True):
     if kind not in ("MP4", "MP3") or qual not in (VIDEO if kind == "MP4" else AUDIO):
         raise ValueError("Invalid format or quality.")
-    a, url = engine(url)
-    ffmpeg = tool("ffmpeg")
-    if not ffmpeg: raise ValueError("FFmpeg not found. Run in Terminal: brew install yt-dlp ffmpeg node")
+    a, url = engine(url, backend, runtime)
+    ffmpeg = ffmpeg or tool("ffmpeg")
+    if not ffmpeg: raise ValueError("FFmpeg not found. " + dependency_hint())
     a += ["--ffmpeg-location", str(Path(ffmpeg).parent), "--no-simulate", "--newline",
           "--progress", "--progress-template", "download:HIX_PROGRESS %(progress._percent_str)s",
           "--print", "after_move:HIX_FILE %(filepath)s", "--no-overwrites",
@@ -70,16 +99,42 @@ def download_args(url, kind, qual, folder):
 
 def get_settings():
     try:
-        obj = json.loads(SETTINGS.read_text())
+        obj = json.loads(SETTINGS.read_text(encoding="utf-8"))
         return obj if isinstance(obj, dict) else {}
     except (OSError, ValueError):
         return {}
 
 def save_settings(data):
     SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", dir=SETTINGS.parent, delete=False) as f:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=SETTINGS.parent, delete=False) as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     os.replace(f.name, SETTINGS)
+
+def default_downloads():
+    folder = Path.home() / "Downloads"
+    return folder if folder.is_dir() else Path.home()
+
+def worker_options():
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+def stop_worker(process):
+    if process.poll() is not None: return
+    if os.name == "nt":
+        root = Path(os.getenv("SystemRoot", r"C:\Windows"))
+        try:
+            subprocess.run([str(root / "System32/taskkill.exe"), "/PID", str(process.pid), "/T", "/F"],
+                           timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if process.poll() is None:
+            try: process.kill()
+            except ProcessLookupError: pass
+    else:
+        try: os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError: pass
 
 class App:
     def __init__(self, root, test=False):
@@ -98,7 +153,7 @@ class App:
         self.kind = tk.StringVar(value="MP4")
         self.quality = tk.StringVar(value="1080p")
         self.link = tk.StringVar()
-        self.path = tk.StringVar(value=str(self.settings.get("folder", Path.home() / "Downloads")))
+        self.path = tk.StringVar(value=str(self.settings.get("folder", default_downloads())))
         self.profile = tk.StringVar(value="Choose a preset")
         self.status = tk.StringVar(value="Ready. Paste a link to get started.")
         self.progress = tk.DoubleVar(value=0)
@@ -236,7 +291,7 @@ class App:
         error, out = "", None
         try:
             with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
-                                  errors="replace", stdin=subprocess.DEVNULL, start_new_session=True) as p:
+                                  errors="replace", stdin=subprocess.DEVNULL, **worker_options()) as p:
                 self.process = p
                 if self.cancelled.is_set(): self.stop_process()
                 for line in p.stdout:
@@ -280,16 +335,25 @@ class App:
 
     def stop_process(self):
         p = self.process
-        if p is not None and p.poll() is None:
-            try: os.killpg(p.pid, signal.SIGTERM)
-            except ProcessLookupError: pass
+        if p is not None: stop_worker(p)
 
     def cancel(self):
         self.cancelled.set(); self.stop_process()
 
     def reveal(self):
-        if self.result and self.result.is_file():
-            subprocess.Popen(["/usr/bin/open", "-R", str(self.result)], stdin=subprocess.DEVNULL)
+        if not (self.result and self.result.is_file()): return
+        try:
+            if os.name == "nt":
+                os.startfile(str(self.result.parent))
+            elif sys.platform == "darwin":
+                subprocess.Popen(["/usr/bin/open", "-R", str(self.result)], stdin=subprocess.DEVNULL)
+            else:
+                opener = shutil.which("xdg-open")
+                if not opener:
+                    self.status.set(f"Saved to: {self.result.parent}"); return
+                subprocess.Popen([opener, str(self.result.parent)], stdin=subprocess.DEVNULL)
+        except OSError:
+            self.status.set(f"Saved to: {self.result.parent}")
 
     def close(self):
         if self.pending and not messagebox.askyesno(NAME, "Cancel the download and quit?", parent=self.root): return
@@ -303,9 +367,9 @@ def smoke(path):
         try: canonical(attack)
         except ValueError: pass
         else: raise AssertionError("Unexpected URL acceptance")
-    a = download_args("https://youtu.be/aqz-KE-bpKQ", "MP4", "720p", Path.home())
+    a = download_args("https://youtu.be/aqz-KE-bpKQ", "MP4", "720p", Path.home(), backend="yt-dlp", ffmpeg="ffmpeg", runtime=False)
     assert "[height<=720]" in a[a.index("-f")+1] and a[-2] == "--"
-    a = download_args("https://youtu.be/aqz-KE-bpKQ", "MP3", "192 kbps", Path.home())
+    a = download_args("https://youtu.be/aqz-KE-bpKQ", "MP3", "192 kbps", Path.home(), backend="yt-dlp", ffmpeg="ffmpeg", runtime=False)
     assert a[a.index("--audio-quality")+1] == "192K"
     root = tk.Tk(); app = App(root, test=True)
     app.profile.set("Music · MP3"); app.apply_profile()
@@ -314,7 +378,7 @@ def smoke(path):
     app.profile.set("Legacy preset"); app.apply_profile()
     assert (app.kind.get(), app.quality.get()) == ("MP4", "Best")
     root.update()
-    Path(path).write_text("URL, MP4/MP3 options, profile and macOS UI smoke passed.")
+    Path(path).write_text("URL, MP4/MP3 options, profile and graphical UI smoke passed.", encoding="utf-8")
     root.destroy()
 
 if __name__ == "__main__":

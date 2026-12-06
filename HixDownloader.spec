@@ -1,5 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import sys
+
+is_mac = sys.platform == "darwin"
+icon = "assets/HixDownloader.icns" if is_mac else ("assets/HixDownloader.ico" if sys.platform == "win32" else None)
+
 
 a = Analysis(
     ['HixDownloader.py'],
@@ -25,28 +30,29 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
-    target_arch='arm64',
+    target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['assets/HixDownloader.icns'],
+    icon=icon,
 )
 coll = COLLECT(
     exe,
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     name='HixDownloader',
 )
-app = BUNDLE(
-    coll,
-    name='HixDownloader.app',
-    icon='assets/HixDownloader.icns',
-    bundle_identifier='dev.hixgame.HixDownloader',
-    version='1.0.1',
-)
+if is_mac:
+    app = BUNDLE(
+        coll,
+        name='HixDownloader.app',
+        icon=icon,
+        bundle_identifier='dev.hixgame.HixDownloader',
+        version='1.1.0',
+    )

@@ -21,6 +21,7 @@ d.line((512,502,512,625),fill="#7bf0d8",width=27)
 d.line((454,570,512,625,570,570),fill="#7bf0d8",width=27,joint="curve")
 d.line((393,613,393,656,632,656,632,613),fill="#7bf0d8",width=23,joint="curve")
 im.save(p/"HixDownloader.png"); im.resize((64,64),Image.Resampling.LANCZOS).save(p/"icon64.png")
+im.save(p/"HixDownloader.ico", sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
 folder=p/"HixDownloader.iconset";folder.mkdir(exist_ok=True)
 for px in (16,32,128,256,512):
     for factor in (1,2):
