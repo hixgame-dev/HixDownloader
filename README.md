@@ -9,10 +9,10 @@ An open-source YouTube downloader for Apple Silicon (M-series) Macs. Choose a ma
 
 ## Install with your agent
 
-Copy this prompt into Codex or Hermes on your Mac:
+The standalone CLI and MCP support Windows, Linux, and both Intel and Apple Silicon Macs. The graphical Mac app above remains Apple Silicon-only. Copy this prompt into Codex or Hermes:
 
 ```text
-install hixdownloader mcp from https://github.com/hixgame-dev/HixDownloader on this mac. follow agent/MCP.md to register it with my agent, install agent/SKILL.md for this client, and verify download_video and prepare_video. keep the desktop app unchanged.
+install hixdownloader from https://github.com/hixgame-dev/HixDownloader for this agent. detect the operating system and cpu architecture in the environment where you run. read agent/MCP.md and run agent/install.py with the correct python launcher and client. use --plan to identify missing dependencies, install what is permitted, then verify download_video and prepare_video. leave any existing desktop app unchanged.
 ```
 
 With the skill enabled, ask your agent to watch a YouTube video or listen to a track. It tries direct inspection first and uses an authorized local download if needed. Results depend on the client's actual video, audio and vision tools. See the [MCP setup guide](agent/MCP.md) and [standalone CLI guide](agent/README.md).
