@@ -161,7 +161,8 @@ def main():
         exe = dest / "venv/bin/python"
     if not exe.is_file():
         run([sys.executable, "-m", "venv", dest / "venv"])
-    run([exe, "-m", "pip", "--disable-pip-version-check", "install", "mcp==2.3.0", "yt-dlp[default]==2026.12.6"])
+    # Prefer published wheels, including the latest compatible transitive wheels on Intel Mac.
+    run([exe, "-m", "pip", "--disable-pip-version-check", "install", "--prefer-binary", "mcp==2.3.0", "yt-dlp[default]==2026.12.6"])
     for name in ("hixdownloader-cli.py", "hixdownloader-mcp.py"):
         write(dest / name, (SOURCE / name).read_bytes())
     # Store a CLI launcher alongside the portable environment; leave existing launchers alone.
