@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import signal
 import sys
+import subprocess
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -35,9 +36,18 @@ def failure(code: str, message: str) -> dict:
 def interrupt(proc: asyncio.subprocess.Process) -> None:
     if proc.returncode is None:
         try:
-            # The CLI handles SIGINT and cleans up its active downloader process group.
-            proc.send_signal(signal.SIGINT)
-        except ProcessLookupError:
+            if os.name == "nt":
+                helper = Path(os.getenv("SystemRoot", r"C:\Windows")) / "System32/taskkill.exe"
+                try:
+                    subprocess.run([str(helper), "/PID", str(proc.pid), "/T", "/F"],
+                                   timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                finally:
+                    if proc.returncode is None:
+                        proc.kill()
+            else:
+                # The CLI handles SIGINT and cleans up its active downloader process group.
+                proc.send_signal(signal.SIGINT)
+        except (ProcessLookupError, OSError, subprocess.TimeoutExpired):
             pass
 
 
@@ -55,13 +65,15 @@ async def invoke(action: str, url: str, args: list[str], permitted: bool) -> dic
     if not CLI.is_file():
         return failure("missing_cli", "Reinstall HixDownloader MCP from its repository.")
     async with lock:
-        keys = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SYSTEMROOT")
+        keys = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SYSTEMROOT", "SystemRoot",
+                "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles", "PATHEXT", "XDG_CONFIG_HOME")
         env = {key: os.environ[key] for key in keys if key in os.environ}
         try:
             proc = await asyncio.create_subprocess_exec(
                 sys.executable, str(CLI), action, "--timeout", "105", *args, "--", url,
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL, env=env, start_new_session=True,
+                stderr=asyncio.subprocess.DEVNULL, env=env, **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+                            else {"start_new_session": True}),
             )
         except OSError:
             return failure("local_io_error", "Unable to start the installed HixDownloader CLI.")

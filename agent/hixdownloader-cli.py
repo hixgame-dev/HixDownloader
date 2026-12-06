@@ -2,6 +2,7 @@
 """HixDownloader CLI for authorized downloads of individual YouTube videos."""
 import argparse
 import json
+import importlib.util
 import math
 import os
 from pathlib import Path
@@ -44,13 +45,72 @@ def youtube_url(raw):
     raise Failure("unsupported_url", "Use one HTTPS YouTube video URL, not a playlist or another site.")
 
 def executable(name):
-    candidates = [
-        Path("/opt/homebrew/bin") / name, Path("/usr/local/bin") / name,
-        Path.home() / ".local/bin" / name,
-    ]
-    if name == "yt-dlp":
-        candidates += [Path.home() / "Developer/HixDownloader/vendor/yt-dlp"]
-    return next((str(p) for p in candidates if p.is_file() and os.access(p, os.X_OK)), shutil.which(name))
+    home = Path.home()
+    roots = [Path(sys.executable).parent, home / ".local" / "bin"]
+    if sys.platform == "darwin":
+        roots += [Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
+        if name == "yt-dlp":
+            roots += [home / "Developer/HixDownloader/vendor"]
+    elif os.name == "nt":
+        local = Path(os.getenv("LOCALAPPDATA") or home / "AppData/Local")
+        roots += [local / "Microsoft/WinGet/Links"]
+        if os.getenv("ProgramFiles"):
+            roots += [Path(os.environ["ProgramFiles"]) / "nodejs"]
+    found = shutil.which(name)
+    if found:
+        return str(Path(found).absolute())
+    for root in roots:
+        p = root / (name + ".exe" if os.name == "nt" else name)
+        if p.is_file() and os.access(p, os.X_OK):
+            return str(p)
+    return None
+
+def js_runtime():
+    for name, minimum in (("node", (22, 0, 0)), ("deno", (2, 3, 0))):
+        binary = executable(name)
+        if not binary:
+            continue
+        try:
+            r = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=5, check=True)
+            match = re.search(r"(\d+)\.(\d+)\.(\d+)", r.stdout.splitlines()[0])
+            if match and tuple(map(int, match.groups())) >= minimum:
+                return f"{name}:{binary}"
+        except (IndexError, OSError, subprocess.SubprocessError):
+            pass
+    return None
+
+def default_downloads():
+    if sys.platform.startswith("linux") and (xdg := shutil.which("xdg-user-dir")):
+        try:
+            r = subprocess.run([xdg, "DOWNLOAD"], capture_output=True, text=True, timeout=2, check=True)
+            folder = Path(r.stdout.strip())
+            if folder.is_absolute() and folder != Path.home():
+                return folder
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return Path.home() / "Downloads"
+
+def process_options():
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+def stop_group(proc):
+    if os.name == "nt":
+        # taskkill /T also stops ffmpeg and worker processes on native Windows.
+        helper = Path(os.getenv("SystemRoot", r"C:\Windows")) / "System32/taskkill.exe"
+        try:
+            subprocess.run([str(helper), "/PID", str(proc.pid), "/T", "/F"], timeout=5,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        if proc.poll() is None:
+            proc.kill()
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
 def require(name):
     result = executable(name)
@@ -61,14 +121,11 @@ def require(name):
 def run(cmd, seconds, cwd):
     # No shell, local tools only. Kill subprocesses (including ffmpeg) on timeout.
     with subprocess.Popen(cmd, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          errors="replace", stdin=subprocess.DEVNULL, start_new_session=True) as p:
+                          errors="replace", stdin=subprocess.DEVNULL, **process_options()) as p:
         try:
             out, err = p.communicate(timeout=seconds)
         except (subprocess.TimeoutExpired, KeyboardInterrupt) as cause:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            stop_group(p)
             p.communicate()
             if isinstance(cause, KeyboardInterrupt):
                 raise
@@ -120,18 +177,20 @@ def add_inspection(ffmpeg, path, duration, args):
 
 def fetch(args):
     key, url = youtube_url(args.url)
-    downloader, ffmpeg, ffprobe = map(require, ("yt-dlp", "ffmpeg", "ffprobe"))
+    downloader = ([sys.executable, "-m", "yt_dlp"] if importlib.util.find_spec("yt_dlp")
+                  else [require("yt-dlp")])
+    ffmpeg, ffprobe = map(require, ("ffmpeg", "ffprobe"))
     if args.output_dir:
         parent = Path(args.output_dir).expanduser().resolve()
     elif args.action == "download":
-        parent = Path.home() / "Downloads"
+        parent = default_downloads()
     else:
         parent = Path(tempfile.gettempdir())
     parent.mkdir(parents=True, exist_ok=True)
     # Unique private directory; no overwrite and no remote-controlled filenames.
     job = Path(tempfile.mkdtemp(prefix=f"hix-{key}-", dir=parent)).resolve()
     try:
-        cmd = [downloader, "--ignore-config", "--no-plugin-dirs", "--no-playlist",
+        cmd = [*downloader, "--ignore-config", "--no-plugin-dirs", "--no-playlist",
                "--no-cookies", "--no-cookies-from-browser", "--no-cache-dir", "--no-colors",
                "--socket-timeout", "15", "--retries", "1", "--fragment-retries", "1",
                "--ffmpeg-location", str(Path(ffmpeg).parent), "--no-simulate",
@@ -139,8 +198,8 @@ def fetch(args):
                "--max-filesize", str(MAX_BYTES), "--no-overwrites",
                "--print", "after_move:%(filepath)j",
                "-o", str(job / "%(id)s.%(ext)s")]
-        if node := executable("node"):
-            cmd += ["--js-runtimes", f"node:{node}"]
+        if runtime := js_runtime():
+            cmd += ["--no-js-runtimes", "--js-runtimes", runtime]
         if args.format == "mp3":
             cmd += ["-f", "bestaudio/best", "-x", "--audio-format", "mp3",
                     "--audio-quality", f"{args.bitrate}K"]
@@ -220,4 +279,5 @@ def main(argv=None):
     return 1
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
     sys.exit(main())

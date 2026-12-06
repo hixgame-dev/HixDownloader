@@ -1,26 +1,32 @@
-# HixDownloader MCP for macOS
+# HixDownloader MCP
 
-The optional MCP server exposes **download_video** (MP4/MP3 in Downloads) and **prepare_video** (a local MP4, timestamped JPEGs and optional audio for inspection). Both call the same CLI. The desktop app and standalone CLI do not need to be replaced.
+The same CLI and local MCP work on Windows (64-bit), macOS (Intel and Apple Silicon), and Linux (64-bit). The macOS desktop app is separate and is still provided only for Apple Silicon.
 
 ## Install for your agent
 
-On a Mac with Homebrew and Codex or Hermes installed:
+Install Python 3.11+, FFmpeg (including ffprobe), and Node.js 22+ or Deno 2.3+ in the environment where your agent actually runs. A Windows agent running inside WSL uses the Linux installation. Keep the CLI, MCP client and local media in the same environment.
 
-```sh
-brew install python yt-dlp ffmpeg node
-git clone https://github.com/hixgame-dev/HixDownloader.git
-cd HixDownloader
-bash agent/install-mcp.sh codex  # or: hermes, both
-```
+From a checked-out copy of this repository, run the appropriate command:
 
-Read the script before running it. It installs the pinned Python MCP SDK in an isolated environment in your home folder and registers the local server with the selected agent. It uses no account, token, login item, or listening port. It does not install the GUI app. In a fresh session check `/mcp` in Codex, or use `hermes mcp test hixdownloader` in a terminal. If your agent times out on long calls, allow at least 155 seconds for this server in the client MCP settings, or choose a lower resolution.
+- Windows PowerShell: `py -3 agent/install.py codex`
+- macOS or Linux: `python3 agent/install.py codex`
 
-Try: “download [youtube link] as mp3”, or “youtube acilmazsa yerelden incele; indirmene izin veriyorum: [link]”. Use only content you are allowed to download. The optional [skill](SKILL.md) helps the agent choose between the tools and keep its normal browser-first workflow. The server prepares files; tool-equipped agents can inspect them locally. It does not transcribe speech.
+Replace `codex` with `hermes`, `both`, or `cli` for a standalone install. The installer detects the OS and Python architecture, creates an isolated environment, installs yt-dlp with its JavaScript support and the MCP SDK, and registers the selected agent. It prints the installed native CLI path. No login, remote server, or administrator changes are made by default.
+
+Add `--plan` to see the detected platform and any missing package commands without making changes. Add `--install-deps` if you want the installer to install missing FFmpeg/Node with Homebrew or WinGet. The Linux package manager may need an administrator; the installer never runs sudo. Handle package manager prompts and then rerun in a fresh shell if newly installed executables aren't found.
+
+Common prerequisites:
+
+- macOS: `brew install python ffmpeg node`.
+- Windows: install Python 3.11+ from python.org or WinGet. For the other packages use `winget install --exact --id Gyan.FFmpeg` and `winget install --exact --id OpenJS.NodeJS.LTS`.
+- Debian/Ubuntu: install `python3`, `python3-venv`, `ffmpeg`, and a supported Node.js 22+ or Deno 2.3+ release. Other distributions can use their own package manager. If your distribution ships an older Node, choose a supported Node or Deno build.
+
+In a fresh agent session confirm `download_video` and `prepare_video` via `/mcp` in Codex or `hermes mcp test hixdownloader`. If a long download times out, raise the client tool timeout for this MCP to 160 seconds or request a lower resolution. The installer adds [the skill](SKILL.md); it leaves an existing unmanaged/customized skill untouched and reports its location.
 
 ## What happens when the computer is off?
 
-This is a local `stdio` process, not a continuously running service. The agent launches it as needed (some clients launch it when the session starts). After a call it waits for the next request, and the agent normally closes it at session shutdown. It cannot work while the Mac is off and does not automatically resume interrupted jobs after a restart. Each user runs their own installation; no download passes through another user's Mac.
+The agent starts this local stdio process; there is no permanent service or listening port. It waits between calls and normally stops when the session exits. It cannot run while the computer is off and interrupted jobs do not automatically resume.
 
-## Remove the integration
+## Uninstall
 
-Run `codex mcp remove hixdownloader` and/or `hermes mcp remove hixdownloader`, as applicable. This removes the connection, not downloaded files. The optional server files remain under `~/.local/share/hixdownloader-mcp` and may be removed separately.
+Use `codex mcp remove hixdownloader` or `hermes mcp remove hixdownloader`. The installer prints the separate local installation folder; you can remove it and the HixDownloader skill when no longer needed, without touching saved downloads.
